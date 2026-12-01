@@ -1,0 +1,33 @@
+name: pgb
+x-pg: &pg
+  image: pg-gpu-bench:${IMAGE_TAG}
+  build:
+    context: ..
+    dockerfile: phase3-vector-pgpu/docker/Dockerfile
+    args: {CUDA_IMAGE: "${CUDA_IMAGE}", PGVECTOR_REF: "${PGVECTOR_REF}", VCHORD_VERSION: "${VCHORD_VERSION}", PGPU_REF: "${PGPU_REF}"}
+  environment: {POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"}
+  shm_size: 12g
+  cpus: ${PG_CPUS}
+  mem_limit: ${PG_MEM}
+  stop_grace_period: 2m
+  restart: "no"
+  healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"], interval: 5s, timeout: 5s, retries: 120}
+# NEVER touch any other database or container. These bind to loopback only.
+services:
+  pgb-cpu:
+    <<: *pg
+    container_name: pgb-cpu
+    profiles: [cpu]
+    ports: ["127.0.0.1:${CPU_PORT}:5432"]
+    volumes: ["pgb3_cpu_data:/var/lib/postgresql/data", "./docker/conf/role-cpu.conf:/etc/pgbench/role.conf:ro"]
+  pgb-gpu:
+    <<: *pg
+    container_name: pgb-gpu
+    profiles: [gpu]
+    runtime: nvidia
+    environment: {POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", NVIDIA_VISIBLE_DEVICES: "${GPU_INDEX}", NVIDIA_DRIVER_CAPABILITIES: "compute,utility"}
+    ports: ["127.0.0.1:${GPU_PORT}:5432"]
+    volumes: ["pgb3_gpu_data:/var/lib/postgresql/data", "./docker/conf/role-gpu.conf:/etc/pgbench/role.conf:ro"]
+volumes:
+  pgb3_cpu_data: {name: pgb3_cpu_data}
+  pgb3_gpu_data: {name: pgb3_gpu_data}

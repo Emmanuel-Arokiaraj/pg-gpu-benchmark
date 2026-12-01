@@ -1,0 +1,25 @@
+diff --git a/src/xpu_common.h b/src/xpu_common.h
+index 5dfd75a..8433058 100644
+--- a/src/xpu_common.h
++++ b/src/xpu_common.h
+@@ -73,6 +73,20 @@
+ #define STATIC_SHARED_DATA(TYPE,NAME)	STATIC_DATA(TYPE,NAME)
+ #endif	/* __CUDACC__ */
+ 
++/*
++ * Host-side build fix: __Fetch() below uses the CUDA vector types uint2/ushort2/ushort4,
++ * which the host C++ compiler (parquet_read.cpp, arrow_meta.cpp) does not know.
++ */
++#if defined(__cplusplus) && !defined(__CUDACC__)
++#if defined(__has_include) && __has_include(<vector_types.h>)
++#include <vector_types.h>
++#else
++struct uint2   { unsigned int   x, y; };
++struct ushort2 { unsigned short x, y; };
++struct ushort4 { unsigned short x, y, z, w; };
++#endif
++#endif
++
+ /*
+  * Limitation of types
+  */

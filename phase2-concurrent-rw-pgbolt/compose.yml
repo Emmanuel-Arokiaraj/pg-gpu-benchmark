@@ -1,0 +1,77 @@
+name: pgb
+
+# Limits and health check shared by all three arms (identical by construction).
+x-limits: &limits
+  environment:
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  shm_size: 2g
+  cpus: ${PG_CPUS}
+  mem_limit: ${PG_MEM}
+  stop_grace_period: 2m
+  restart: "no"
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+    interval: 5s
+    timeout: 5s
+    retries: 120
+
+x-pg: &pg
+  <<: *limits
+  image: pg-gpu-bench:${IMAGE_TAG}
+  build:
+    context: ..
+    dockerfile: phase2-concurrent-rw-pgbolt/docker/Dockerfile
+    args:
+      PGBOLT_REF: ${PGBOLT_REF}
+      CRATON_BOLT_VERSION: ${CRATON_BOLT_VERSION}
+      CUDA_IMAGE: ${CUDA_IMAGE}
+
+# Container names: pgb-cpu, pgb-gpu (the pg_bolt arm), pgb-strom. Volumes are separate from Phase 1.
+# Run scripts/99-down.sh of the previous phase first so the names are free.
+services:
+  pgb-cpu:
+    <<: *pg
+    container_name: pgb-cpu
+    profiles: [cpu]
+    ports: ["127.0.0.1:${CPU_PORT}:5432"]
+    volumes:
+      - pgb2_cpu_data:/var/lib/postgresql/data
+      - ./docker/conf/role-cpu.conf:/etc/pgbench/role.conf:ro
+  pgb-gpu:
+    <<: *pg
+    container_name: pgb-gpu
+    profiles: [gpu]
+    runtime: nvidia
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      NVIDIA_VISIBLE_DEVICES: ${GPU_INDEX}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    ports: ["127.0.0.1:${GPU_PORT}:5432"]
+    volumes:
+      - pgb2_gpu_data:/var/lib/postgresql/data
+      - ./docker/conf/role-gpu.conf:/etc/pgbench/role.conf:ro
+
+  # PG-Strom arm: Phase 1's image, never rebuilt here (pull_policy never => clear error if it is missing).
+  pgb-strom:
+    <<: *limits
+    image: pg-gpu-bench:${STROM_IMAGE_TAG:-pg16-strom-0beff1d-cuda13.2}
+    pull_policy: never
+    container_name: pgb-strom
+    profiles: [strom]
+    runtime: nvidia
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      NVIDIA_VISIBLE_DEVICES: ${GPU_INDEX}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    ports: ["127.0.0.1:${STROM_PORT:-55434}:5432"]
+    volumes:
+      - pgb2_strom_data:/var/lib/postgresql/data
+      - ./docker/conf/role-strom.conf:/etc/pgbench/role.conf:ro
+
+volumes:
+  pgb2_strom_data:
+    name: pgb2_strom_data
+  pgb2_cpu_data:
+    name: pgb2_cpu_data
+  pgb2_gpu_data:
+    name: pgb2_gpu_data
